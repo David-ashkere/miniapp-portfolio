@@ -115,7 +115,7 @@
   </div>
   <section class="cards" id="orders" aria-label="Лента">
     {% for order in orders %}
-    {% set reply = draft(order.title, order.description) %}
+    {% set reply = order.reply_draft or draft(order.title, order.description) %}
     <article class="card">
       <div class="meta"><span>{{ order.source }}</span><time datetime="{{ order.published }}">{{ order.published[:10] }}</time><span class="score">{{ order.score }}/100</span></div>
       <h2>{{ order.title }}</h2>
@@ -126,9 +126,9 @@
         <a class="button" href="{{ order.project_url or order.url }}" target="_blank" rel="noopener">Открыть заказ</a>
         {% if order.project_url %}<a href="{{ order.url }}" target="_blank" rel="noopener">Пост</a>{% endif %}
         {% for contact in order.contacts.split() %}
-        <a class="button" data-telegram href="{{ telegram_href(contact, reply) }}" target="_blank" rel="noopener">Написать в Telegram{% if loop.length > 1 %} · {{ contact }}{% endif %}</a>
+        <a class="button{% if loop.first %} primary{% endif %}" data-telegram href="{{ telegram_href(contact, reply) }}" target="_blank" rel="noopener">Написать в Telegram{% if loop.length > 1 %} · {{ contact }}{% endif %}</a>
         {% endfor %}
-        <button class="primary" data-copy="draft-{{ order.id }}">Скопировать отклик</button>
+        <button{% if not order.contacts %} class="primary"{% endif %} data-copy="draft-{{ order.id }}">Скопировать отклик</button>
         <select data-status="{{ order.id }}" aria-label="Статус заказа">
           {% for key, label in statuses.items() %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
@@ -336,10 +336,10 @@
       url.searchParams.set('mode', 'demo');
       url.searchParams.set('niche', niche.value);
       if (name) url.searchParams.set('brand', name);
+      else url.searchParams.delete('brand');
       document.querySelector('#demo-link').value = url.href;
       document.querySelector('#open-demo').href = url.href;
-      const intro = sales.dataset.owner ? `Здравствуйте! Я ${sales.dataset.owner}, разработчик.` : 'Здравствуйте! Я занимаюсь разработкой.';
-      document.querySelector('#sales-text').value = `${intro} Собрал демо ${name ? `для «${name}» ` : ''}с записью ${scenarios[niche.value]} прямо в Telegram: ${url.href}\nМогу показать, как это будет работать с вашим расписанием.`;
+      document.querySelector('#sales-text').value = `Добрый день, я ${sales.dataset.owner}, разработчик. Собрал демо ${name ? `для «${name}» ` : ''}с записью ${scenarios[niche.value]} в Telegram и ответами по услугам.\nЕго можно открыть в браузере — ${url.href}\nКак у вас сейчас устроена запись?`;
     }
     brand.oninput = niche.onchange = updateDemo;
     updateDemo();

@@ -1,8 +1,14 @@
+.env
 .venv/
 __pycache__/
 node_modules/
 dist/
 radar/radar.db*
+radar/radar.db
 radar/user_settings.json
+portfolio/dist/
+portfolio/node_modules/
 avito-and-sales/.chrome-avito/
+avito-and-sales/avito_profile/
+avito-and-sales/screenshots/
 .vercel/

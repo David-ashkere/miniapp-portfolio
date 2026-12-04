@@ -17,10 +17,14 @@ const plans = [
   { title: 'Интеграции', price: 50000, copy: 'Приложение с обменом данными или ИИ.', items: ['Сценарии и роли под задачу', 'REST API, CRM или база знаний', 'Развёртывание и передача кода'] },
 ];
 
-function readBookings(key) {
+function readBookings(key, niche) {
   try {
     const data = JSON.parse(localStorage.getItem(key) || '[]');
-    return Array.isArray(data) ? data : [];
+    if (!Array.isArray(data)) return [];
+    return data.map((booking) => {
+      const previousIndex = niche.legacyStaff.indexOf(booking.staff);
+      return previousIndex < 0 ? booking : { ...booking, staff: niche.staff[previousIndex] };
+    });
   } catch {
     return [];
   }
@@ -29,7 +33,7 @@ function readBookings(key) {
 function MiniApp({ niche, brand }) {
   const data = niches[niche];
   const storageKey = `freelance-os:${niche}:${brand}`;
-  const [bookings, setBookings] = useState(() => readBookings(storageKey));
+  const [bookings, setBookings] = useState(() => readBookings(storageKey, data));
   const [tab, setTab] = useState('booking');
   const [serviceIndex, setService] = useState(0);
   const [staff, setStaff] = useState(data.staff[0]);
@@ -66,7 +70,7 @@ function MiniApp({ niche, brand }) {
       setError('Укажите имя и контакт.');
       return;
     }
-    const current = readBookings(storageKey);
+    const current = readBookings(storageKey, data);
     if (!freeSlots(day.key, service, staff, current).includes(slot)) {
       setBookings(current);
       setError('Время уже недоступно. Выберите другой слот.');
@@ -84,7 +88,7 @@ function MiniApp({ niche, brand }) {
   }
 
   function changeStatus(id, status) {
-    const current = readBookings(storageKey);
+    const current = readBookings(storageKey, data);
     const entry = current.find((booking) => booking.id === id);
     if (!entry) {
       setBookings(current);
@@ -149,7 +153,7 @@ function MiniApp({ niche, brand }) {
               {!slots.length && <span className="muted">На эту дату нет свободного времени.</span>}
             </div></fieldset>
             <div className="fields">
-              <label>Имя<input name="name" required maxLength={70} placeholder="Александр" /></label>
+              <label>Имя<input name="name" required maxLength={70} placeholder={owner.name} /></label>
               <label>Telegram или телефон<input name="contact" required maxLength={70} placeholder="@пример" /></label>
             </div>
             <button type="submit" className="action" disabled={!slot}>Записаться</button>

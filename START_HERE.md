@@ -16,6 +16,8 @@
 
 ## Авито
 
-1. Войдите в Авито вручную. Возьмите тексты из [объявлений](avito-and-sales/avito_ads.md) и держите под рукой [ответы](avito-and-sales/avito_replies.md).
-2. Дополнительно, если правила аккаунта допускают такой просмотр, установите помощник из папки проекта: `.venv\Scripts\python.exe -m pip install playwright`. Нужен установленный Google Chrome.
-3. Выполните `.venv\Scripts\python.exe avito-and-sales\avito_session_helper.py`. Войдите в отдельном окне Chrome, откройте список сообщений и нажмите Enter в консоли. Черновики появятся там же. Отправляйте ответы вручную.
+1. Если Playwright ещё не установлен, выполните `.venv\Scripts\python.exe -m pip install playwright` и `.venv\Scripts\python.exe -m playwright install chromium`.
+2. Для новых скриншотов выполните `.venv\Scripts\python.exe -X utf8 avito-and-sales\make_screenshots.py`. Файлы появятся в `avito-and-sales/screenshots/`.
+3. Дважды щёлкните [avito_publish.bat](avito_publish.bat) или [avito_monitor.bat](avito_monitor.bat). При первом запуске войдите в открывшемся Chromium, пройдите проверку Авито, откройте список сообщений и нажмите Enter в консоли. При желании скопируйте `.env.example` в локальный `.env` для подстановки логина и пароля.
+4. Для публикации выберите категорию и откройте форму. Нажмите Enter для заполнения, проверьте цену, фотографии и тариф, затем нажмите «Разместить» в браузере. Enter в консоли открывает следующее объявление.
+5. Для мониторинга оставьте открытым список сообщений. Черновик появится в консоли и буфере обмена либо придёт уведомление в Telegram при настроенном боте. Ответ отправляйте вручную. Остановить мониторинг можно через Ctrl+C.

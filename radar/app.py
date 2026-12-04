@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 import sqlite3
 import sys
@@ -23,7 +24,8 @@ from sources import CHANNELS, CHANNEL_NAME, collect, contacts_of, read_channels,
 
 DB_PATH = Path(__file__).with_name("radar.db")
 DIST = DB_PATH.parent.parent / "portfolio" / "dist"
-ORIGIN = "http://127.0.0.1:8080"
+PORT = int(os.getenv("FREELANCE_OS_PORT", "8080"))
+ORIGIN = f"http://127.0.0.1:{PORT}"
 STATUSES = {"new": "Новые", "active": "В работе", "replied": "Откликнулся", "hidden": "Скрытые"}
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
@@ -41,11 +43,12 @@ def connect():
 
 def init_db():
     with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS orders (
             id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL UNIQUE,
             project_url TEXT UNIQUE, source TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
             budget TEXT NOT NULL, contacts TEXT NOT NULL, tags TEXT NOT NULL, published TEXT NOT NULL,
-            score INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'new'
+            score INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'new', reply_draft TEXT
         )""")
         if db.execute("PRAGMA user_version").fetchone()[0] == 0:
             for order in db.execute("SELECT id, source, description FROM orders WHERE source LIKE '@%'").fetchall():
@@ -53,6 +56,20 @@ def init_db():
                 db.execute("UPDATE orders SET contacts = ?, score = min(100, score + ?) WHERE id = ?",
                            (" ".join(contacts), DIRECT_BONUS if contacts else 0, order["id"]))
             db.execute("PRAGMA user_version = 1")
+        if "reply_draft" not in {column["name"] for column in db.execute("PRAGMA table_info(orders)")}:
+            db.execute("ALTER TABLE orders ADD COLUMN reply_draft TEXT")
+
+
+def regenerate_new_drafts():
+    settings = config.load_settings()
+    with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        orders = db.execute("SELECT id, title, description, reply_draft FROM orders WHERE status = 'new'").fetchall()
+        for order in orders:
+            reply = draft(order["title"], order["description"], settings)
+            if order["reply_draft"] != reply:
+                db.execute("UPDATE orders SET reply_draft = ? WHERE id = ?", (reply, order["id"]))
+    return len(orders)
 
 
 def send_bot_message(settings, message):
@@ -192,6 +209,10 @@ def save_settings():
     try:
         with settings_lock:
             changes = submitted_settings()
+            previous = config.load_settings()
+            if any(field in changes and changes[field] != previous[field] for field in ("PORTFOLIO_URL", "TELEGRAM_HANDLE")):
+                with closing(connect()) as db, db:
+                    db.execute("UPDATE orders SET reply_draft = NULL WHERE reply_draft IS NOT NULL")
             config.write_json(config.SETTINGS_PATH, config.load_overrides() | changes)
             has_token = bool(config.load_settings()["BOT_TOKEN"])
     except ValueError as error:
@@ -275,7 +296,7 @@ def change_status(order_id):
     if not isinstance(new_status, str) or new_status not in STATUSES:
         abort(400)
     with closing(connect()) as db, db:
-        if not db.execute("UPDATE orders SET status = ? WHERE id = ?", (new_status, order_id)).rowcount:
+        if not db.execute("UPDATE orders SET status = ?, reply_draft = NULL WHERE id = ?", (new_status, order_id)).rowcount:
             abort(404)
     return "", 204
 
@@ -283,7 +304,8 @@ def change_status(order_id):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     init_db()
-    server = make_server("127.0.0.1", 8080, app, threaded=True)
+    regenerate_new_drafts()
+    server = make_server("127.0.0.1", PORT, app, threaded=True)
     Thread(target=worker, daemon=True).start()
     if "--open" in sys.argv:
         Thread(target=webbrowser.open, args=(ORIGIN,), daemon=True).start()

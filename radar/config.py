@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-OWNER_NAME, TELEGRAM_HANDLE, PORTFOLIO_URL = "", "", ""
+OWNER_NAME, TELEGRAM_HANDLE, PORTFOLIO_URL = "Давид", "Shveinestr", "https://miniapp-portfolio.ericandavid09.workers.dev"
 BOT_TOKEN, CHAT_ID = os.getenv("FREELANCE_BOT_TOKEN", ""), os.getenv("FREELANCE_CHAT_ID", "")
 SETTINGS_PATH = Path(__file__).with_name("user_settings.json")
 SETTINGS_FIELDS = ("PORTFOLIO_URL", "TELEGRAM_HANDLE", "BOT_TOKEN", "CHAT_ID")
@@ -59,7 +59,7 @@ KEYWORDS = {
     "лендинг*": 18, "автоматизац*": 16,
 }
 STOP_WORDS = (
-    "тильд*", "tilda", "битрикс*", "1с", "1c", "логотип*", "инфографик*",
+    "на конструктор*", "битрикс*", "1с", "1c", "логотип*", "инфографик*",
     "wildberries дизайн*", "менеджер маркетплейс*", "таргетолог*",
     "копирайтер*", "монтаж видео", "ищу работу", "резюме", "#резюме",
     "исполнитель найден", "заказ закрыт", "fulltime", "full time", "фуллтайм*",

@@ -1,1 +1,1 @@
-export const owner = { name: 'Shveinestr', telegram: 'Shveinestr' };
+export const owner = { name: 'Давид', telegram: 'Shveinestr' };
