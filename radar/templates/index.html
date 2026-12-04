@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Радар заказов · Freelance OS</title>
+  <style>
+    :root{font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#111917;background:#f6f7f6;--line:#dfe4e1;--accent:#0d6554;--muted:#4e625b}
+    *{box-sizing:border-box}
+    body{margin:0}
+    main{max-width:1120px;padding:36px 22px 70px;margin:auto}
+    header,.toolbar,.meta,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:22px}
+    h1{font-size:clamp(2rem,6vw,4rem);line-height:1;letter-spacing:-.055em;margin:8px 0}
+    h2{line-height:1.15;overflow-wrap:anywhere;margin:12px 0}
+    small,.muted,time{color:var(--muted)}
+    nav{display:flex;flex-wrap:wrap;gap:6px;margin:20px 0}
+    a{color:var(--accent)}
+    nav a,button,.button,select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:5px;padding:8px 12px;background:white;color:inherit}
+    nav a,.button{text-decoration:none;display:inline-block}
+    nav a[aria-current],.primary{background:var(--accent);border-color:var(--accent);color:white}
+    button,select{cursor:pointer}
+    button:disabled{opacity:.65;cursor:wait}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+    .toolbar{justify-content:space-between;margin-bottom:16px}
+    .cards{display:grid;gap:12px}
+    .card{padding:clamp(14px,3vw,24px);background:white;border:1px solid var(--line);border-radius:7px;min-width:0}
+    .score{margin-left:auto;color:var(--accent);font-weight:750}
+    summary{cursor:pointer;color:var(--accent)}
+    .description{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+    label{display:block;font-weight:600}
+    textarea,input{width:100%;margin-top:5px}
+    input[type=checkbox]{width:auto;margin:0 6px 0 0}
+    textarea{resize:vertical;min-height:110px}
+    .actions{margin-top:12px}
+    .sales-form{display:grid;gap:16px;max-width:700px}
+    .settings-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+    .settings-grid form{display:grid;gap:10px}
+    .channel-list{list-style:none;padding:0}
+    .channel-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+    output{color:var(--accent);overflow-wrap:anywhere}
+    #sources ul{padding-left:22px}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><small>Freelance OS</small><h1>Радар заказов</h1></div>
+    <button class="primary" id="refresh" type="button">Обновить сейчас</button>
+  </header>
+  <nav aria-label="Разделы">
+    <a href="{{ url_for('index') }}"{% if tab not in ('sales', 'settings') %} aria-current="page"{% endif %}>Заказы</a>
+    <a href="{{ url_for('index', tab='sales') }}"{% if tab == 'sales' %} aria-current="page"{% endif %}>Холодные продажи (именная ссылка)</a>
+    <a href="{{ url_for('index', tab='settings') }}"{% if tab == 'settings' %} aria-current="page"{% endif %}>Настройки</a>
+  </nav>
+  {% if tab == 'settings' %}
+  <div class="settings-grid">
+    <section class="card">
+      <h2>Портфолио и уведомления</h2>
+      <form id="settings-form">
+        <label>Адрес портфолио <input name="PORTFOLIO_URL" type="url" maxlength="2048" placeholder="https://…" value="{{ settings.PORTFOLIO_URL }}"></label>
+        <label>Ваш Telegram <input name="TELEGRAM_HANDLE" maxlength="33" placeholder="@username" value="{{ settings.TELEGRAM_HANDLE }}"></label>
+        <label>Токен бота <input name="BOT_TOKEN" type="password" maxlength="200" autocomplete="new-password" placeholder="{{ 'Токен уже задан' if settings.BOT_TOKEN else 'Токен от BotFather' }}"></label>
+        <label>Чат для уведомлений <input name="CHAT_ID" maxlength="64" placeholder="ID чата" value="{{ settings.CHAT_ID }}"></label>
+        <label><input name="clear_token" type="checkbox">Очистить сохранённый токен</label>
+        <div class="actions">
+          <button type="submit" class="primary">Сохранить</button>
+          <button type="button" id="test-bot">Проверить Telegram-бота</button>
+        </div>
+        <output id="settings-result" role="status"></output>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Telegram-каналы</h2>
+      <form id="channel-form">
+        <label>Новый канал <input name="channel" placeholder="@channel" maxlength="33" required></label>
+        <div><button type="submit" class="primary">Добавить канал</button></div>
+        <output id="channel-result" role="status"></output>
+      </form>
+      <ul class="channel-list" id="channel-list">
+        {% for channel in channels %}
+        <li><span>@{{ channel }}</span><button type="button" data-channel="{{ channel }}" aria-label="Удалить @{{ channel }}">Удалить</button></li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+  {% elif tab == 'sales' %}
+  <section class="card sales-form" id="sales" data-portfolio="{{ portfolio }}" data-owner="{{ owner }}">
+    <label>Компания <input id="brand" maxlength="60" placeholder="Например, Студия Север"></label>
+    <label>Ниша
+      <select id="niche"><option value="detailing">Детейлинг</option><option value="clinic">Клиника</option><option value="fitness">Фитнес</option></select>
+    </label>
+    {% if not published %}<small>Ссылка ведёт на локальное демо. Для отправки клиенту укажите публичный адрес в настройках радара.</small>{% endif %}
+    <label>Персональная ссылка <input id="demo-link" readonly></label>
+    <label>Сообщение для Telegram <textarea id="sales-text"></textarea></label>
+    <div class="actions">
+      <button data-copy="demo-link">Скопировать ссылку</button>
+      <button class="primary" data-copy="sales-text">Скопировать сообщение</button>
+      <a id="open-demo" target="_blank" rel="noopener">Открыть демо</a>
+      <output aria-live="polite"></output>
+    </div>
+  </section>
+  {% else %}
+  <nav aria-label="Статус заказа">
+    {% for key, label in statuses.items() %}
+      <a href="{{ url_for('index', status=key, sort=sort, direct='1' if direct else None) }}"{% if key == status %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="toolbar">
+    <span class="muted">Заказов в разделе: {{ orders|length }}</span>
+    <label><input type="checkbox" id="direct"{% if direct %} checked{% endif %}>Только с прямым Telegram</label>
+    <label>Сортировка
+      <select id="sort"><option value="score">По рейтингу</option><option value="date"{% if sort == 'date' %} selected{% endif %}>По дате</option></select>
+    </label>
+  </div>
+  <section class="cards" id="orders" aria-label="Лента">
+    {% for order in orders %}
+    {% set reply = draft(order.title, order.description) %}
+    <article class="card">
+      <div class="meta"><span>{{ order.source }}</span><time datetime="{{ order.published }}">{{ order.published[:10] }}</time><span class="score">{{ order.score }}/100</span></div>
+      <h2>{{ order.title }}</h2>
+      <p>{{ order.budget or 'Бюджет не указан' }} · {% if order.contacts %}{% for contact in order.contacts.split() %}<a href="https://t.me/{{ contact[1:] }}" target="_blank" rel="noopener">{{ contact }}</a> {% endfor %}{% else %}Контакт в публикации{% endif %}</p>
+      <details><summary>Описание заказа</summary><p class="description">{{ order.description }}</p>{% if order.tags %}<p>{{ order.tags }}</p>{% endif %}</details>
+      <p><label>Черновик отклика <textarea data-draft="{{ order.id }}" id="draft-{{ order.id }}">{{ reply }}</textarea></label></p>
+      <div class="actions">
+        <a class="button" href="{{ order.project_url or order.url }}" target="_blank" rel="noopener">Открыть заказ</a>
+        {% if order.project_url %}<a href="{{ order.url }}" target="_blank" rel="noopener">Пост</a>{% endif %}
+        {% for contact in order.contacts.split() %}
+        <a class="button" data-telegram href="{{ telegram_href(contact, reply) }}" target="_blank" rel="noopener">Написать в Telegram{% if loop.length > 1 %} · {{ contact }}{% endif %}</a>
+        {% endfor %}
+        <button class="primary" data-copy="draft-{{ order.id }}">Скопировать отклик</button>
+        <select data-status="{{ order.id }}" aria-label="Статус заказа">
+          {% for key, label in statuses.items() %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <output aria-live="polite"></output>
+      </div>
+    </article>
+    {% else %}
+    <p class="card">В этом разделе пока нет заказов.</p>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <p class="muted" id="progress" role="status">Загружаем состояние радара…</p>
+  <details id="sources"><summary>Источники</summary><ul></ul></details>
+</main>
+<script>
+  const headers = {'X-Freelance-OS': '1', 'Content-Type': 'application/json'};
+  const refresh = document.querySelector('#refresh');
+  const progress = document.querySelector('#progress');
+  const orders = document.querySelector('#orders');
+  let revision = Number(sessionStorage.getItem('radarRevision') ?? -1);
+  let requested = false;
+
+  async function post(url, data) {
+    const response = await fetch(url, {method: 'POST', headers, body: JSON.stringify(data)});
+    if (!response.ok) {
+      const {error} = await response.json().catch(() => ({}));
+      throw Error(error || 'Запрос не выполнен.');
+    }
+    return response;
+  }
+
+  async function readProgress() {
+    try {
+      const {running, last, total, sources, error, revision: current} = await fetch('/api/progress', {cache: 'no-store'}).then(response => response.json());
+      refresh.disabled = running;
+      progress.textContent = running ? 'Проверяем источники…' : error || (last ? `Обновлено ${last} · новых заказов: ${total}` : 'Ожидаем первое обновление.');
+      document.querySelector('#sources ul').replaceChildren(...Object.entries(sources).map(([name, state]) => {
+        const row = document.createElement('li');
+        row.textContent = `${name} · ${state}`;
+        return row;
+      }));
+      if (!running && current > 0) {
+        const shouldReload = orders && (requested || (total > 0 && current !== revision));
+        sessionStorage.setItem('radarRevision', current);
+        revision = current;
+        if (shouldReload) location.reload();
+        requested = false;
+      }
+    } catch {
+      refresh.disabled = false;
+      progress.textContent = 'Связь с радаром потеряна.';
+    }
+  }
+
+  refresh.onclick = async () => {
+    refresh.disabled = true;
+    try {
+      await post('/api/refresh', {});
+      requested = true;
+      await readProgress();
+    } catch {
+      refresh.disabled = false;
+      progress.textContent = 'Не удалось запустить обновление.';
+    }
+  };
+  readProgress();
+  setInterval(readProgress, 5000);
+
+  document.querySelectorAll('time').forEach(time => {
+    time.textContent = new Date(time.dateTime).toLocaleString('ru-RU', {dateStyle: 'short', timeStyle: 'short'});
+  });
+  document.querySelectorAll('[data-draft]').forEach(field => {
+    const key = `draft-${field.dataset.draft}`;
+    const links = field.closest('article').querySelectorAll('[data-telegram]');
+    function updateTelegramLinks() {
+      links.forEach(link => {
+        const url = new URL(link.href);
+        url.searchParams.set('text', field.value);
+        link.href = url.href;
+      });
+    }
+    field.value = sessionStorage.getItem(key) ?? field.value;
+    updateTelegramLinks();
+    field.oninput = () => {
+      sessionStorage.setItem(key, field.value);
+      updateTelegramLinks();
+    };
+  });
+  document.querySelectorAll('[data-copy]').forEach(button => button.onclick = async () => {
+    const field = document.getElementById(button.dataset.copy);
+    const output = button.parentElement.querySelector('output');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      output.textContent = 'Скопировано';
+    } catch {
+      field.select();
+      output.textContent = 'Текст выделен. Нажмите Ctrl+C.';
+    }
+  });
+  document.querySelectorAll('[data-status]').forEach(select => select.onchange = async () => {
+    select.disabled = true;
+    try {
+      await post(`/api/orders/${select.dataset.status}`, {status: select.value});
+      select.closest('article').remove();
+      const count = document.querySelectorAll('#orders article').length;
+      document.querySelector('.toolbar span').textContent = `Заказов в разделе: ${count}`;
+      if (!count) location.reload();
+    } catch {
+      select.value = {{ status|tojson }};
+      select.disabled = false;
+      select.parentElement.querySelector('output').textContent = 'Не удалось сохранить статус.';
+    }
+  });
+  const sort = document.querySelector('#sort');
+  if (sort) sort.onchange = () => {
+    const url = new URL(location.href);
+    url.searchParams.set('sort', sort.value);
+    location.href = url;
+  };
+  const direct = document.querySelector('#direct');
+  if (direct) direct.onchange = () => {
+    const url = new URL(location.href);
+    if (direct.checked) url.searchParams.set('direct', '1');
+    else url.searchParams.delete('direct');
+    location.href = url;
+  };
+
+  const settingsForm = document.querySelector('#settings-form');
+  if (settingsForm) {
+    const settingsResult = document.querySelector('#settings-result');
+    async function applySettings(url, button) {
+      const fields = Object.fromEntries(new FormData(settingsForm));
+      fields.clear_token = settingsForm.elements.clear_token.checked;
+      button.disabled = true;
+      settingsResult.textContent = 'Выполняем запрос…';
+      try {
+        const {message, has_token} = await post(url, fields).then(response => response.json());
+        settingsResult.textContent = message;
+        if (has_token !== undefined) {
+          settingsForm.elements.BOT_TOKEN.value = '';
+          settingsForm.elements.BOT_TOKEN.placeholder = has_token ? 'Токен уже задан' : 'Токен от BotFather';
+          settingsForm.elements.clear_token.checked = false;
+        }
+      } catch (error) {
+        settingsResult.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    settingsForm.onsubmit = event => {
+      event.preventDefault();
+      applySettings('/api/settings', settingsForm.querySelector('button[type=submit]'));
+    };
+    const testBot = document.querySelector('#test-bot');
+    testBot.onclick = () => {
+      if (settingsForm.reportValidity()) applySettings('/api/settings/test-bot', testBot);
+    };
+
+    const channelForm = document.querySelector('#channel-form');
+    const channelList = document.querySelector('#channel-list');
+    const channelResult = document.querySelector('#channel-result');
+    async function editChannel(action, channel, button) {
+      button.disabled = true;
+      channelResult.textContent = 'Обновляем список…';
+      try {
+        const {channels} = await post('/api/channels', {action, channel}).then(response => response.json());
+        channelList.replaceChildren(...channels.map(name => {
+          const row = document.createElement('li');
+          const label = document.createElement('span');
+          const remove = document.createElement('button');
+          label.textContent = `@${name}`;
+          remove.type = 'button';
+          remove.textContent = 'Удалить';
+          remove.dataset.channel = name;
+          remove.setAttribute('aria-label', `Удалить @${name}`);
+          row.append(label, remove);
+          return row;
+        }));
+        if (action === 'add') channelForm.reset();
+        channelResult.textContent = action === 'add' ? 'Канал добавлен.' : 'Канал удалён из списка.';
+      } catch (error) {
+        channelResult.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    channelForm.onsubmit = event => {
+      event.preventDefault();
+      editChannel('add', channelForm.elements.channel.value, channelForm.querySelector('button'));
+    };
+    channelList.onclick = event => {
+      const button = event.target.closest('[data-channel]');
+      if (button) editChannel('remove', button.dataset.channel, button);
+    };
+  }
+
+  const sales = document.querySelector('#sales');
+  if (sales) {
+    const brand = document.querySelector('#brand');
+    const niche = document.querySelector('#niche');
+    const scenarios = {detailing: 'на детейлинг', clinic: 'на приём', fitness: 'на тренировку'};
+    function updateDemo() {
+      const name = brand.value.trim();
+      const url = new URL(sales.dataset.portfolio, location.origin);
+      url.searchParams.set('mode', 'demo');
+      url.searchParams.set('niche', niche.value);
+      if (name) url.searchParams.set('brand', name);
+      document.querySelector('#demo-link').value = url.href;
+      document.querySelector('#open-demo').href = url.href;
+      const intro = sales.dataset.owner ? `Здравствуйте! Я ${sales.dataset.owner}, разработчик.` : 'Здравствуйте! Я занимаюсь разработкой.';
+      document.querySelector('#sales-text').value = `${intro} Собрал демо ${name ? `для «${name}» ` : ''}с записью ${scenarios[niche.value]} прямо в Telegram: ${url.href}\nМогу показать, как это будет работать с вашим расписанием.`;
+    }
+    brand.oninput = niche.onchange = updateDemo;
+    updateDemo();
+  }
+</script>
+</body>
+</html>
