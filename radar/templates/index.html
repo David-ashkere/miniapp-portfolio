@@ -83,6 +83,22 @@
         {% endfor %}
       </ul>
     </section>
+    <section class="card">
+      <h2>Telegram-аккаунт (Telethon)</h2>
+      <p id="tg-status" role="status">Проверяем сессию…</p>
+      <form id="tg-settings">
+        <label>TG_API_ID <input name="TG_API_ID" inputmode="numeric" maxlength="10" value="{{ settings.TG_API_ID }}"></label>
+        <label>TG_API_HASH <input name="TG_API_HASH" type="password" maxlength="32" autocomplete="new-password" placeholder="{{ 'Ключ сохранён' if settings.TG_API_HASH else 'Ключ с my.telegram.org' }}"></label>
+        <label>Дневной лимит <input name="TG_DAILY_LIMIT" type="number" min="1" max="10" required value="{{ settings.TG_DAILY_LIMIT }}"></label>
+        <label>Минимальный рейтинг <input name="TG_MIN_SCORE" type="number" min="0" max="100" required value="{{ settings.TG_MIN_SCORE }}"></label>
+        <div class="actions">
+          <button class="primary" type="submit">Сохранить</button>
+          <button type="button" id="tg-test">Тест Telegram</button>
+        </div>
+        <output id="tg-result" role="status"></output>
+      </form>
+      <small>Для входа запустите tg_chats_login.bat. Отправка отклика требует подтверждения получателя и текста.</small>
+    </section>
   </div>
   {% elif tab == 'sales' %}
   <section class="card sales-form" id="sales" data-portfolio="{{ portfolio }}" data-owner="{{ owner }}">
@@ -127,6 +143,9 @@
         {% if order.project_url %}<a href="{{ order.url }}" target="_blank" rel="noopener">Пост</a>{% endif %}
         {% for contact in order.contacts.split() %}
         <a class="button{% if loop.first %} primary{% endif %}" data-telegram href="{{ telegram_href(contact, reply) }}" target="_blank" rel="noopener">Написать в Telegram{% if loop.length > 1 %} · {{ contact }}{% endif %}</a>
+        {% if tg_session_exists and status in ('new', 'active') %}
+        <button type="button" data-send-contact="{{ contact }}">Отправить из аккаунта {{ contact }}</button>
+        {% endif %}
         {% endfor %}
         <button{% if not order.contacts %} class="primary"{% endif %} data-copy="draft-{{ order.id }}">Скопировать отклик</button>
         <select data-status="{{ order.id }}" aria-label="Статус заказа">
@@ -228,6 +247,25 @@
       output.textContent = 'Текст выделен. Нажмите Ctrl+C.';
     }
   });
+  document.querySelectorAll('[data-send-contact]').forEach(button => button.onclick = async () => {
+    const card = button.closest('article');
+    const field = card.querySelector('[data-draft]');
+    const output = card.querySelector('output');
+    const contact = button.dataset.sendContact;
+    if (!field.value.trim() || !window.confirm(`Отправить этот отклик ${contact}?\n\n${field.value}`)) return;
+    const buttons = card.querySelectorAll('[data-send-contact]');
+    buttons.forEach(item => item.disabled = true);
+    try {
+      const {message} = await post(`/api/orders/${field.dataset.draft}/send-telegram`, {
+        contact, message: field.value, confirmed: true
+      }).then(response => response.json());
+      output.textContent = message;
+      setTimeout(() => location.reload(), 700);
+    } catch (error) {
+      output.textContent = error.message;
+      buttons.forEach(item => item.disabled = false);
+    }
+  });
   document.querySelectorAll('[data-status]').forEach(select => select.onchange = async () => {
     select.disabled = true;
     try {
@@ -257,6 +295,42 @@
   };
 
   const settingsForm = document.querySelector('#settings-form');
+  const tgForm = document.querySelector('#tg-settings');
+  if (tgForm) {
+    const tgStatus = document.querySelector('#tg-status');
+    const tgResult = document.querySelector('#tg-result');
+    async function readTelegramStatus() {
+      try {
+        const {message} = await fetch('/api/tg/status', {cache: 'no-store'}).then(response => response.json());
+        tgStatus.textContent = message;
+      } catch {
+        tgStatus.textContent = 'Не удалось проверить сессию Telegram.';
+      }
+    }
+    async function telegramAction(button, url, fields) {
+      button.disabled = true;
+      tgResult.textContent = 'Выполняем запрос…';
+      try {
+        const {message, has_tg_hash} = await post(url, fields).then(response => response.json());
+        tgResult.textContent = message;
+        if (has_tg_hash !== undefined) {
+          tgForm.elements.TG_API_HASH.value = '';
+          tgForm.elements.TG_API_HASH.placeholder = has_tg_hash ? 'Ключ сохранён' : 'Ключ с my.telegram.org';
+        }
+        await readTelegramStatus();
+      } catch (error) {
+        tgResult.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    tgForm.onsubmit = event => {
+      event.preventDefault();
+      telegramAction(event.submitter, '/api/settings', Object.fromEntries(new FormData(tgForm)));
+    };
+    document.querySelector('#tg-test').onclick = event => telegramAction(event.currentTarget, '/api/tg/test', {});
+    readTelegramStatus();
+  }
   if (settingsForm) {
     const settingsResult = document.querySelector('#settings-result');
     async function applySettings(url, button) {

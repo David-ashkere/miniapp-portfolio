@@ -5,10 +5,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-OWNER_NAME, TELEGRAM_HANDLE, PORTFOLIO_URL = "Давид", "Shveinestr", "https://miniapp-portfolio.ericandavid09.workers.dev"
+OWNER_NAME, TELEGRAM_HANDLE, PORTFOLIO_URL = "Давид", "UrpMun", "https://miniapp-portfolio.ericandavid09.workers.dev"
 BOT_TOKEN, CHAT_ID = os.getenv("FREELANCE_BOT_TOKEN", ""), os.getenv("FREELANCE_CHAT_ID", "")
 SETTINGS_PATH = Path(__file__).with_name("user_settings.json")
-SETTINGS_FIELDS = ("PORTFOLIO_URL", "TELEGRAM_HANDLE", "BOT_TOKEN", "CHAT_ID")
+TG_API_ID, TG_API_HASH = os.getenv("TG_API_ID", ""), os.getenv("TG_API_HASH", "")
+TG_DAILY_LIMIT, TG_MIN_SCORE = "10", "65"
+SETTINGS_FIELDS = (
+    "PORTFOLIO_URL", "TELEGRAM_HANDLE", "BOT_TOKEN", "CHAT_ID",
+    "TG_API_ID", "TG_API_HASH", "TG_DAILY_LIMIT", "TG_MIN_SCORE",
+)
 
 
 def load_overrides():
@@ -20,12 +25,26 @@ def load_overrides():
         logging.warning("Не удалось прочитать локальные настройки")
         return {}
     if isinstance(saved, dict):
-        return {key: saved[key] for key in SETTINGS_FIELDS if isinstance(saved.get(key), str)}
+        overrides = {key: saved[key] for key in SETTINGS_FIELDS if isinstance(saved.get(key), str)}
+        for key in ("TG_API_ID", "TG_DAILY_LIMIT", "TG_MIN_SCORE"):
+            if type(saved.get(key)) is int:
+                overrides[key] = str(saved[key])
+        return overrides
     return {}
 
 
 def load_settings():
-    return {field: globals()[field] for field in SETTINGS_FIELDS} | load_overrides()
+    defaults = {field: globals()[field] for field in SETTINGS_FIELDS}
+    try:
+        env = SETTINGS_PATH.parent.parent / ".env"
+        for line in env.read_text(encoding="utf-8-sig").splitlines():
+            key, separator, value = line.partition("=")
+            key = key.strip()
+            if separator and key in {"TG_API_ID", "TG_API_HASH"} and not defaults[key]:
+                defaults[key] = value.strip().strip("\"'")
+    except (OSError, UnicodeError):
+        pass
+    return defaults | load_overrides()
 
 
 def valid_portfolio_url(value):
@@ -40,7 +59,8 @@ def valid_portfolio_url(value):
 def write_json(path, data):
     temporary = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                prefix=f".{path.name}.", suffix=".tmp", delete=False) as file:
             temporary = Path(file.name)
             json.dump(data, file, ensure_ascii=False, indent=2)
             file.write("\n")

@@ -1,4 +1,8 @@
 .env
+*.session
+*.session-journal
+*.session-wal
+*.session-shm
 .venv/
 __pycache__/
 node_modules/
@@ -6,6 +10,7 @@ dist/
 radar/radar.db*
 radar/radar.db
 radar/user_settings.json
+radar/.user_settings.json.*.tmp
 portfolio/dist/
 portfolio/node_modules/
 avito-and-sales/.chrome-avito/

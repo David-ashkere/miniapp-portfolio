@@ -21,6 +21,8 @@ from werkzeug.serving import make_server
 import config
 from scorer import DIRECT_BONUS, draft, score
 from sources import CHANNELS, CHANNEL_NAME, collect, contacts_of, read_channels, telegram
+from tg_chats import SESSION, TelegramUnavailable, collect_chats, credentials_valid, run_session
+from tg_sender import init_db as init_tg_db, send_confirmed
 
 DB_PATH = Path(__file__).with_name("radar.db")
 DIST = DB_PATH.parent.parent / "portfolio" / "dist"
@@ -58,6 +60,7 @@ def init_db():
             db.execute("PRAGMA user_version = 1")
         if "reply_draft" not in {column["name"] for column in db.execute("PRAGMA table_info(orders)")}:
             db.execute("ALTER TABLE orders ADD COLUMN reply_draft TEXT")
+        init_tg_db(db)
 
 
 def regenerate_new_drafts():
@@ -102,7 +105,10 @@ def refresh(channels=None):
     reports = {}
     total = 0
     settings = config.load_settings()
-    for name, orders, report in collect(channels):
+    results = collect(channels)
+    if channels is None:
+        results += collect_chats()
+    for name, orders, report in results:
         added = []
         with closing(connect()) as db, db:
             for order in orders:
@@ -177,6 +183,7 @@ def index():
                            tab=tab, published=published, channels=read_channels() if tab == "settings" else [],
                            portfolio=url if published else url_for("demo"), owner=config.OWNER_NAME,
                            settings=settings, draft=partial(draft, settings=settings),
+                           tg_session_exists=SESSION.is_file(),
                            telegram_href=lambda name, text: f"https://t.me/{name[1:]}?{urlencode({'text': text})}")
 
 
@@ -191,7 +198,7 @@ def submitted_settings():
         value = data[field]
         if not isinstance(value, str) or len(value) > 2048 or any(ord(char) < 32 for char in value):
             raise ValueError(f"Некорректное значение {field}.")
-        if field != "BOT_TOKEN" or value.strip():
+        if field not in {"BOT_TOKEN", "TG_API_HASH"} or value.strip():
             changes[field] = value.strip()
     if data.get("clear_token") is True:
         changes["BOT_TOKEN"] = ""
@@ -201,6 +208,16 @@ def submitted_settings():
     handle = changes.get("TELEGRAM_HANDLE", "").removeprefix("@")
     if handle and not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{3,31}", handle):
         raise ValueError("Введите имя пользователя Telegram, например @username.")
+    if "TELEGRAM_HANDLE" in changes:
+        changes["TELEGRAM_HANDLE"] = handle
+    api_id, api_hash = changes.get("TG_API_ID", ""), changes.get("TG_API_HASH", "")
+    if (api_id or api_hash) and not credentials_valid(api_id or "1", api_hash or "0" * 32):
+        raise ValueError("Проверьте API ID и API hash в настройках Telegram.")
+    for field, low, high in (("TG_DAILY_LIMIT", 1, 10), ("TG_MIN_SCORE", 0, 100)):
+        if field in changes:
+            value = changes[field]
+            if not re.fullmatch(r"[0-9]{1,3}", value) or not low <= int(value) <= high:
+                raise ValueError(f"{field} должен быть от {low} до {high}.")
     return changes
 
 
@@ -214,12 +231,54 @@ def save_settings():
                 with closing(connect()) as db, db:
                     db.execute("UPDATE orders SET reply_draft = NULL WHERE reply_draft IS NOT NULL")
             config.write_json(config.SETTINGS_PATH, config.load_overrides() | changes)
-            has_token = bool(config.load_settings()["BOT_TOKEN"])
+            effective = config.load_settings()
     except ValueError as error:
         return jsonify(error=str(error)), 400
     except OSError:
         return jsonify(error="Не удалось сохранить настройки."), 500
-    return jsonify(message="Настройки сохранены.", has_token=has_token)
+    return jsonify(message="Настройки сохранены.", has_token=bool(effective["BOT_TOKEN"]),
+                   has_tg_hash=bool(effective["TG_API_HASH"]))
+
+
+@app.get("/api/tg/status")
+def tg_status():
+    try:
+        user = run_session(lambda client: client.get_me())
+    except TelegramUnavailable as error:
+        return jsonify(message=str(error))
+    if user is None:
+        return jsonify(message="Не авторизован. Запустите tg_chats_login.bat.")
+    label = f"@{user.username}" if user.username else (user.first_name or str(user.id))
+    return jsonify(message=f"Подключён ({label})")
+
+
+@app.post("/api/tg/test")
+def tg_test():
+    try:
+        run_session(lambda client: client.send_message("me", "Freelance OS: Telegram подключён."))
+    except TelegramUnavailable as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(message="Тестовое сообщение отправлено в «Избранное».")
+
+
+@app.post("/api/orders/<int:order_id>/send-telegram")
+def tg_send(order_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("confirmed") is not True:
+        return jsonify(error="Подтвердите отправку конкретному контакту."), 400
+    contact, message = data.get("contact"), data.get("message")
+    if not isinstance(contact, str) or not isinstance(message, str):
+        return jsonify(error="Укажите контакт и текст отклика."), 400
+    with closing(connect()) as db:
+        order = db.execute("SELECT id, score, status, contacts FROM orders WHERE id = ?", (order_id,)).fetchone()
+    if order is None:
+        abort(404)
+    try:
+        settings = config.load_settings()
+        run_session(lambda client: send_confirmed(client, connect, order, contact, message, settings))
+    except (ValueError, TelegramUnavailable) as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(message="Отклик отправлен.")
 
 
 @app.post("/api/settings/test-bot")
